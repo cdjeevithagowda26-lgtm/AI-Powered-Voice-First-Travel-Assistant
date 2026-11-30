@@ -1,0 +1,10 @@
+
+services:
+  awaaz-yatra:
+    build:
+      context: .
+      dockerfile: Dockerfile
+    container_name: awaaz-yatra
+    ports:
+      - "3000:80"
+    restart: unless-stopped
