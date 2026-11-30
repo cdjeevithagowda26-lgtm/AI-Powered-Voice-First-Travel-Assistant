@@ -1,0 +1,425 @@
+
+import React, { useEffect, useRef, useState } from "react";
+import L from "leaflet";
+import {
+  Languages,
+  Volume2,
+  VolumeX,
+  Mic,
+  MapPin,
+  Navigation,
+  Phone,
+  RotateCcw,
+  CheckCircle,
+  AlertCircle
+} from "lucide-react";
+
+import "leaflet/dist/leaflet.css";
+
+const languages = {
+  English: "en-IN",
+  Kannada: "kn-IN",
+  Hindi: "hi-IN"
+};
+
+function App() {
+  const [language, setLanguage] = useState("English");
+  const [voiceOn, setVoiceOn] = useState(true);
+  const [origin, setOrigin] = useState(
+    "Mahayogi Vemana Road, Kormangala East"
+  );
+  const [destination, setDestination] = useState(
+    "Lalbagh Botanical Gardens"
+  );
+  const [message, setMessage] = useState(
+    "Welcome to Awaaz Yatra. Where would you like to travel?"
+  );
+  const [listening, setListening] = useState(false);
+  const [confirmed, setConfirmed] = useState(false);
+  const [gpsStatus, setGpsStatus] = useState("GPS not activated");
+  const mapElement = useRef(null);
+  const mapInstance = useRef(null);
+  const recognitionRef = useRef(null);
+
+  const speak = (text) => {
+    if (!voiceOn || !("speechSynthesis" in window)) return;
+
+    window.speechSynthesis.cancel();
+
+    const speech = new SpeechSynthesisUtterance(text);
+    speech.lang = languages[language] || "en-IN";
+    speech.rate = 0.9;
+
+    window.speechSynthesis.speak(speech);
+  };
+
+  useEffect(() => {
+    if (!mapElement.current || mapInstance.current) return;
+
+    const map = L.map(mapElement.current).setView(
+      [12.959, 77.605],
+      13
+    );
+
+    L.tileLayer(
+      import.meta.env.VITE_MAP_TILE_URL ||
+        "https://{s}.tile.openstreetmap.org/{z}/{x}/{y}.png",
+      {
+        attribution: '&copy; <a href="https://www.openstreetmap.org/copyright">OpenStreetMap</a> contributors',
+        maxZoom: 19
+      }
+    ).addTo(map);
+
+    const boarding = [12.963, 77.615];
+    const dropping = [12.9507, 77.5848];
+
+    L.marker(boarding)
+      .addTo(map)
+      .bindPopup("Boarding Point");
+
+    L.marker(dropping)
+      .addTo(map)
+      .bindPopup("Dropping Point");
+
+    L.polyline([boarding, dropping], {
+      color: "#2454ed",
+      weight: 5
+    }).addTo(map);
+
+    mapInstance.current = map;
+
+    return () => {
+      map.remove();
+      mapInstance.current = null;
+    };
+  }, []);
+
+  const startListening = () => {
+    const SpeechRecognition =
+      window.SpeechRecognition ||
+      window.webkitSpeechRecognition;
+
+    if (!SpeechRecognition) {
+      setMessage(
+        "Speech recognition is not supported in this browser. Please use Chrome."
+      );
+      return;
+    }
+
+    const recognition = new SpeechRecognition();
+
+    recognition.lang = languages[language];
+    recognition.continuous = false;
+    recognition.interimResults = false;
+
+    recognition.onstart = () => {
+      setListening(true);
+      setMessage("Listening... Please speak your travel request.");
+    };
+
+    recognition.onresult = (event) => {
+      const transcript =
+        event.results[0][0].transcript;
+
+      setMessage("You said: " + transcript);
+      speak("I heard " + transcript);
+    };
+
+    recognition.onerror = () => {
+      setMessage("Voice recognition failed. Please try again.");
+    };
+
+    recognition.onend = () => {
+      setListening(false);
+    };
+
+    recognitionRef.current = recognition;
+    recognition.start();
+  };
+
+  const confirmRoute = () => {
+    const confirmation =
+      `Your boarding point is ${origin}. ` +
+      `Your destination is ${destination}. ` +
+      "Please confirm whether these locations are correct.";
+
+    setMessage(confirmation);
+    setConfirmed(true);
+    speak(confirmation);
+  };
+
+  const getGPSLocation = () => {
+    if (!navigator.geolocation) {
+      setGpsStatus("GPS is not supported by this browser.");
+      return;
+    }
+
+    setGpsStatus("Getting your current location...");
+
+    navigator.geolocation.getCurrentPosition(
+      (position) => {
+        const latitude = position.coords.latitude;
+        const longitude = position.coords.longitude;
+
+        setGpsStatus(
+          `GPS Location: ${latitude.toFixed(5)}, ${longitude.toFixed(5)}`
+        );
+
+        if (mapInstance.current) {
+          mapInstance.current.setView(
+            [latitude, longitude],
+            16
+          );
+
+          L.circleMarker([latitude, longitude], {
+            radius: 9,
+            color: "#2454ed",
+            fillColor: "#2454ed",
+            fillOpacity: 0.8
+          })
+            .addTo(mapInstance.current)
+            .bindPopup("Your current location")
+            .openPopup();
+        }
+
+        speak("Your current location has been detected.");
+      },
+      () => {
+        setGpsStatus(
+          "Unable to access GPS. Please allow location permission."
+        );
+      },
+      {
+        enableHighAccuracy: true,
+        timeout: 15000
+      }
+    );
+  };
+
+  const resetApp = () => {
+    if (recognitionRef.current) {
+      recognitionRef.current.stop();
+    }
+
+    window.speechSynthesis?.cancel();
+
+    setOrigin("Mahayogi Vemana Road, Kormangala East");
+    setDestination("Lalbagh Botanical Gardens");
+    setMessage("Welcome to Awaaz Yatra. Where would you like to travel?");
+    setConfirmed(false);
+    setListening(false);
+    setGpsStatus("GPS not activated");
+  };
+
+  return (
+    <div className="app">
+
+      <header className="navbar">
+        <h2>Awaaz Yatra</h2>
+
+        <nav>
+          <span>Language</span>
+          <button onClick={() => speak(message)}>
+            Voice Help
+          </button>
+          <a href="tel:112" className="emergency">
+            Emergency 112
+          </a>
+
+          <button onClick={() => setVoiceOn(!voiceOn)}>
+            {voiceOn ? "Voice On" : "Voice Off"}
+          </button>
+        </nav>
+
+        <button className="reset-button" onClick={resetApp}>
+          <RotateCcw size={16} />
+          Start Over
+        </button>
+      </header>
+
+      <main className="container">
+
+        <div className="heading">
+          <div>
+            <p className="back-text">
+              Voice-First Travel Assistant
+            </p>
+            <h1>Step 4 · Confirm Route</h1>
+            <p className="subheading">
+              Review your boarding and dropping locations.
+            </p>
+          </div>
+
+          <div className="heading-actions">
+            <select
+              value={language}
+              onChange={(e) => setLanguage(e.target.value)}
+              aria-label="Select language"
+            >
+              {Object.keys(languages).map((lang) => (
+                <option key={lang} value={lang}>
+                  {lang}
+                </option>
+              ))}
+            </select>
+
+            <button
+              className="secondary-button"
+              onClick={() => setVoiceOn(!voiceOn)}
+            >
+              {voiceOn ? <Volume2 /> : <VolumeX />}
+              Voice {voiceOn ? "On" : "Off"}
+            </button>
+          </div>
+        </div>
+
+        <section className="assistant-card">
+          <div className="assistant-top">
+            <span>Voice Assistant</span>
+            <button
+              className="icon-button"
+              onClick={() => speak(message)}
+              aria-label="Read message aloud"
+            >
+              <Volume2 />
+            </button>
+          </div>
+
+          <h2>{message}</h2>
+
+          <div className="assistant-footer">
+            <span>
+              {listening ? "Listening to your voice..." : "Voice assistant ready"}
+            </span>
+            <button
+              className="mic-button"
+              onClick={startListening}
+              disabled={listening}
+            >
+              <Mic size={18} />
+              {listening ? "Listening" : "Speak"}
+            </button>
+          </div>
+        </section>
+
+        <section className="content-grid">
+
+          <div className="route-section">
+
+            <div className="location-card">
+              <span className="card-label">Boarding Point</span>
+
+              <MapPin className="location-icon" />
+
+              <input
+                value={origin}
+                onChange={(e) => {
+                  setOrigin(e.target.value);
+                  setConfirmed(false);
+                }}
+                aria-label="Boarding point"
+              />
+
+              <p>
+                Your selected starting location.
+              </p>
+            </div>
+
+            <div className="location-card">
+              <span className="card-label">Dropping Point</span>
+
+              <Navigation className="location-icon" />
+
+              <input
+                value={destination}
+                onChange={(e) => {
+                  setDestination(e.target.value);
+                  setConfirmed(false);
+                }}
+                aria-label="Dropping point"
+              />
+
+              <p>
+                Your selected destination.
+              </p>
+            </div>
+
+            <div className="gps-status">
+              <Navigation size={17} />
+              {gpsStatus}
+            </div>
+
+            <div className="route-actions">
+              <button
+                className="primary-button"
+                onClick={confirmRoute}
+              >
+                <CheckCircle size={18} />
+                Confirm Route
+              </button>
+
+              <button
+                className="secondary-button"
+                onClick={getGPSLocation}
+              >
+                <Navigation size={18} />
+                Get Live GPS
+              </button>
+            </div>
+
+            {confirmed && (
+              <div className="success-message">
+                <CheckCircle size={18} />
+                Route details confirmed in this prototype.
+              </div>
+            )}
+
+            <div className="notice">
+              <AlertCircle size={17} />
+              This prototype displays a map preview. Live road
+              routing and actual ride booking require additional
+              services.
+            </div>
+
+          </div>
+
+          <div className="map-card">
+            <h3>India Map & Live GPS</h3>
+            <p>
+              Explore locations and view your current GPS position.
+            </p>
+
+            <div className="map-controls">
+              <span>Standard Map</span>
+              <button onClick={getGPSLocation}>
+                <Navigation size={16} />
+                GPS
+              </button>
+            </div>
+
+            <div
+              className="map-container"
+              ref={mapElement}
+            />
+
+            <p className="map-caption">
+              Map data © OpenStreetMap contributors.
+            </p>
+          </div>
+
+        </section>
+
+        <footer>
+          <h3>Awaaz Yatra</h3>
+          <p>
+            Making travel accessible through voice technology.
+          </p>
+          <p>Emergency assistance: 112 (India)</p>
+        </footer>
+
+      </main>
+    </div>
+  );
+}
+
+export default App;
